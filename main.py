@@ -7,11 +7,36 @@ import plotly.graph_objects as go
 st.set_page_config(page_title="SMC Swing App", layout="wide")
 st.title("SMC Swing Decision & Chart Tool")
 
-c1, c2, c3 = st.columns(3)
-symbol = c1.selectbox("Cap Futures:", ["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "BNB/USDT:USDT", "XRP/USDT:USDT", "SUI/USDT:USDT"])
-timeframe = c2.selectbox("Khung:", ["1h", "4h", "1d"], index=1)
-if c3.button("Lam moi"):
+# Danh sách 25 cặp Futures thanh khoản cao
+COIN_LIST = [
+    "BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "BNB/USDT:USDT", "XRP/USDT:USDT",
+    "DOGE/USDT:USDT", "SUI/USDT:USDT", "ADA/USDT:USDT", "AVAX/USDT:USDT", "LINK/USDT:USDT",
+    "TON/USDT:USDT", "DOT/USDT:USDT", "TRX/USDT:USDT", "NEAR/USDT:USDT", "APT/USDT:USDT",
+    "ARB/USDT:USDT", "OP/USDT:USDT", "INJ/USDT:USDT", "TIA/USDT:USDT", "SEI/USDT:USDT",
+    "RENDER/USDT:USDT", "FET/USDT:USDT", "PEPE/USDT:USDT", "WIF/USDT:USDT", "ORDI/USDT:USDT"
+]
+
+c1, c2, c3, c4 = st.columns([2, 2, 1.5, 1.5])
+selected_coin = c1.selectbox("Chon cap Futures:", COIN_LIST)
+custom_coin = c2.text_input("Hoac nhap ma bat ky (VD: UNI):", "")
+timeframe = c3.selectbox("Khung:", ["1h", "4h", "1d"], index=1)
+
+c4.write("")
+c4.write("")
+if c4.button("Lam moi", use_container_width=True):
     st.cache_data.clear()
+
+# Tự động chuẩn hóa mã nếu người dùng nhập tay (VD: gõ "UNI" tự đổi thành "UNI/USDT:USDT")
+if custom_coin.strip():
+    raw = custom_coin.strip().upper()
+    if "/" not in raw:
+        symbol = f"{raw}/USDT:USDT"
+    elif ":" not in raw:
+        symbol = f"{raw}:USDT"
+    else:
+        symbol = raw
+else:
+    symbol = selected_coin
 
 with st.expander("Tuy chinh thong so SMC & ATR"):
     s1, s2, s3, s4 = st.columns(4)
@@ -122,4 +147,4 @@ try:
     fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=600)
     st.plotly_chart(fig, use_container_width=True)
 except Exception as e:
-    st.error(f"Loi tai du lieu: {e}")
+    st.error(f"Khong tim thay ma {symbol} hoac loi tai du lieu: {e}")
