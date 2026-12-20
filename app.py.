@@ -1,0 +1,195 @@
+import streamlit as st
+import ccxt
+import pandas as pd
+import numpy as np
+import plotly.graph_objects as go
+
+# ==========================================
+# 1. CẤU HÌNH TRANG WEB (TỐI ƯU CHO TABLET)
+# ==========================================
+st.set_page_config(
+    page_title="SMC Swing Trading App",
+    page_icon="📈",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+st.title("📈 SMC Swing Decision & Chart Tool")
+
+# ==========================================
+# 2. THANH ĐIỀU KHIỂN CẢM ỨNG TRÊN MÀN HÌNH
+# ==========================================
+col1, col2, col3, col4 = st.columns([2, 2, 1.5, 1.5])
+
+with col1:
+    preset_coins = ['BTC/USDT:USDT', 'ETH/USDT:USDT', 'SOL/USDT:USDT', 'BNB/USDT:USDT', 'XRP/USDT:USDT', 'SUI/USDT:USDT', 'DOGE/USDT:USDT', 'LINK/USDT:USDT']
+    selected_coin = st.selectbox("Chọn cặp Futures:", preset_coins, index=0)
+
+with col2:
+    custom_coin = st.text_input("Hoặc nhập mã khác (VD: AVAX/USDT:USDT):", "")
+    symbol = custom_coin.strip().upper() if custom_coin.strip() else selected_coin
+
+with col3:
+    timeframe = st.selectbox("Khung thời gian:", ['1h', '4h', '1d'], index=1)
+
+with col4:
+    st.write("")
+    st.write("")
+    refresh = st.button("🔄 Làm mới dữ liệu", use_container_width=True)
+
+with st.expander("⚙️ Tùy chỉnh thông số SMC & Quản lý rủi ro (ATR)"):
+    c1, c2, c3, c4 = st.columns(4)
+    swing_len = c1.slider("Độ dài Swing High/Low", 5, 25, 12)
+    fib_look = c2.slider("Số nến tính Fibo", 30, 120, 60)
+    sl_mult = c3.slider("Hệ số ATR Stop Loss", 1.0, 4.0, 2.0, 0.1)
+    tp_mult = c4.slider("Hệ số ATR Take Profit", 2.0, 8.0, 4.5, 0.1)
+
+# ==========================================
+# 3. TẢI DỮ LIỆU & PHÂN TÍCH KỸ THUẬT
+# ==========================================
+@st.cache_data(ttl=60)
+def fetch_and_analyze(sym, tf, s_len, f_look, sl_m, tp_m):
+    # Sử dụng OKX Futures để tránh lỗi chặn IP Mỹ trên Streamlit Cloud
+    exchange = ccxt.okx({'enableRateLimit': True})
+    ohlcv = exchange.fetch_ohlcv(sym, timeframe=tf, limit=350)
+    df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
+    df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
+
+    # EMA & ATR
+    df['ema20'] = df['close'].ewm(span=20, adjust=False).mean()
+    df['ema50'] = df['close'].ewm(span=50, adjust=False).mean()
+    df['ema200'] = df['close'].ewm(span=200, adjust=False).mean()
+
+    tr = pd.concat([
+        df['high'] - df['low'],
+        np.abs(df['high'] - df['close'].shift()),
+        np.abs(df['low'] - df['close'].shift())
+    ], axis=1).max(axis=1)
+    df['atr'] = tr.rolling(14).mean()
+
+    # Cắt 150 nến cuối để hiển thị
+    df = df.iloc[-150:].reset_index(drop=True)
+    return df
+
+try:
+    df = fetch_and_analyze(symbol, timeframe, swing_len, fib_look, sl_mult, tp_mult)
+
+    # Khởi tạo biểu đồ Plotly
+    fig = go.Figure()
+    fig.add_trace(go.Candlestick(
+        x=df['timestamp'], open=df['open'], high=df['high'], low=df['low'], close=df['close'],
+        name='Nến', increasing_line_color='#26a69a', decreasing_line_color='#ef5350'
+    ))
+    fig.add_trace(go.Scatter(x=df['timestamp'], y=df['ema20'], line=dict(color='yellow', width=1), name='EMA 20'))
+    fig.add_trace(go.Scatter(x=df['timestamp'], y=df['ema50'], line=dict(color='orange', width=1), name='EMA 50'))
+    fig.add_trace(go.Scatter(x=df['timestamp'], y=df['ema200'], line=dict(color='white', width=2), name='EMA 200'))
+
+    # Tính toán cấu trúc SMC (MSB / CHoCH, OB, FVG)
+    trend = 0
+    last_high, last_low = np.nan, np.nan
+    last_high_idx, last_low_idx = 0, 0
+    last_struct = "Đang dò sóng"
+
+    for i in range(swing_len, len(df)):
+        idx_check = i - swing_len
+        if idx_check + swing_len < len(df):
+            if df['high'].iloc[idx_check] == df['high'].iloc[idx_check - swing_len : idx_check + swing_len + 1].max():
+                last_high = df['high'].iloc[idx_check]
+                last_high_idx = idx_check
+            if df['low'].iloc[idx_check] == df['low'].iloc[idx_check - swing_len : idx_check + swing_len + 1].min():
+                last_low = df['low'].iloc[idx_check]
+                last_low_idx = idx_check
+
+        # Phá vỡ Tăng
+        if not np.isnan(last_high) and df['close'].iloc[i] > last_high:
+            label = "CHoCH" if trend == -1 else "MSB"
+            last_struct = f"{label} Tăng"
+            fig.add_shape(type="line", x0=df['timestamp'].iloc[last_high_idx], y0=last_high,
+                          x1=df['timestamp'].iloc[i], y1=last_high, line=dict(color="#00e676", width=2))
+            fig.add_annotation(x=df['timestamp'].iloc[i], y=last_high, text=label, showarrow=False,
+                               yshift=10, font=dict(color="#00e676", size=11))
+            trend = 1
+            for j in range(1, 10):
+                if i - j >= 0 and df['close'].iloc[i-j] < df['open'].iloc[i-j]:
+                    end_idx = min(i + 15, len(df) - 1)
+                    fig.add_shape(type="rect", x0=df['timestamp'].iloc[i-j], y0=df['low'].iloc[i-j],
+                                  x1=df['timestamp'].iloc[end_idx], y1=df['high'].iloc[i-j],
+                                  fillcolor="rgba(0, 188, 212, 0.2)", line=dict(color="rgba(0, 188, 212, 0.5)", width=1))
+                    break
+            last_high = np.nan
+
+        # Phá vỡ Giảm
+        if not np.isnan(last_low) and df['close'].iloc[i] < last_low:
+            label = "CHoCH" if trend == 1 else "MSB"
+            last_struct = f"{label} Giảm"
+            fig.add_shape(type="line", x0=df['timestamp'].iloc[last_low_idx], y0=last_low,
+                          x1=df['timestamp'].iloc[i], y1=last_low, line=dict(color="#ff5252", width=2))
+            fig.add_annotation(x=df['timestamp'].iloc[i], y=last_low, text=label, showarrow=False,
+                               yshift=-10, font=dict(color="#ff5252", size=11))
+            trend = -1
+            for j in range(1, 10):
+                if i - j >= 0 and df['close'].iloc[i-j] > df['open'].iloc[i-j]:
+                    end_idx = min(i + 15, len(df) - 1)
+                    fig.add_shape(type="rect", x0=df['timestamp'].iloc[i-j], y0=df['low'].iloc[i-j],
+                                  x1=df['timestamp'].iloc[end_idx], y1=df['high'].iloc[i-j],
+                                  fillcolor="rgba(255, 82, 82, 0.2)", line=dict(color="rgba(255, 82, 82, 0.5)", width=1))
+                    break
+            last_low = np.nan
+
+        # FVG
+        if i >= 2:
+            atr_val = df['atr'].iloc[i]
+            if df['low'].iloc[i] > df['high'].iloc[i-2] and (df['low'].iloc[i] - df['high'].iloc[i-2]) > atr_val * 0.3:
+                end_idx = min(i + 10, len(df) - 1)
+                fig.add_shape(type="rect", x0=df['timestamp'].iloc[i-2], y0=df['high'].iloc[i-2],
+                              x1=df['timestamp'].iloc[end_idx], y1=df['low'].iloc[i],
+                              fillcolor="rgba(76, 175, 80, 0.15)", line=dict(width=0))
+            elif df['high'].iloc[i] < df['low'].iloc[i-2] and (df['low'].iloc[i-2] - df['high'].iloc[i]) > atr_val * 0.3:
+                end_idx = min(i + 10, len(df) - 1)
+                fig.add_shape(type="rect", x0=df['timestamp'].iloc[i-2], y0=df['high'].iloc[i],
+                              x1=df['timestamp'].iloc[end_idx], y1=df['low'].iloc[i-2],
+                              fillcolor="rgba(244, 67, 54, 0.15)", line=dict(width=0))
+
+    # Fibonacci (0.5 - 0.618)
+    fib_high = df['high'].iloc[-fib_look:].max()
+    fib_low = df['low'].iloc[-fib_look:].min()
+    fib_500 = fib_high - (fib_high - fib_low) * 0.5 if trend >= 0 else fib_low + (fib_high - fib_low) * 0.5
+    fib_618 = fib_high - (fib_high - fib_low) * 0.618 if trend >= 0 else fib_low + (fib_high - fib_low) * 0.618
+
+    fig.add_shape(type="rect", x0=df['timestamp'].iloc[-fib_look], y0=min(fib_500, fib_618),
+                  x1=df['timestamp'].iloc[-1], y1=max(fib_500, fib_618),
+                  fillcolor="rgba(33, 150, 243, 0.15)", line=dict(color="rgba(33, 150, 243, 0.4)", dash="dot"))
+
+    # Chấm điểm hợp lưu tại nến đóng gần nhất
+    c_now = df.iloc[-2]
+    c_prev = df.iloc[-3]
+    curr_price = df['close'].iloc[-1]
+    curr_atr = df['atr'].iloc[-1]
+
+    in_fibo = min(fib_500, fib_618) <= c_now['close'] <= max(fib_500, fib_618)
+    body = abs(c_now['close'] - c_now['open'])
+    u_wick = c_now['high'] - max(c_now['close'], c_now['open'])
+    l_wick = min(c_now['close'], c_now['open']) - c_now['low']
+
+    bull_pa = (l_wick > body * 2 and u_wick < body * 0.5 and c_now['close'] > c_now['open']) or \
+              (c_now['close'] > c_now['open'] and c_prev['close'] < c_prev['open'] and c_now['close'] > c_prev['open'])
+    bear_pa = (u_wick > body * 2 and l_wick < body * 0.5 and c_now['close'] < c_now['open']) or \
+              (c_now['close'] < c_now['open'] and c_prev['close'] > c_prev['open'] and c_now['close'] < c_prev['open'])
+
+    long_score = (1 if c_now['close'] > c_now['ema200'] else 0) + (2 if trend == 1 else 0) + (1 if in_fibo else 0) + (1 if bull_pa else 0)
+    short_score = (1 if c_now['close'] < c_now['ema200'] else 0) + (2 if trend == -1 else 0) + (1 if in_fibo else 0) + (1 if bear_pa else 0)
+
+    # Vẽ Box Entry / SL / TP
+    t_start, t_end = df['timestamp'].iloc[-6], df['timestamp'].iloc[-1]
+    if trend >= 0:
+        sl = curr_price - curr_atr * sl_mult
+        tp = curr_price + curr_atr * tp_mult
+        decision = f"🟢 ƯU TIÊN LONG ({long_score}/5)" if long_score >= 4 else f"🟡 THEO DÕI LONG ({long_score}/5)"
+    else:
+        sl = curr_price + curr_atr * sl_mult
+        tp = curr_price - curr_atr * tp_mult
+        decision = f"🔴 ƯU TIÊN SHORT ({short_score}/5)" if short_score >= 4 else f"🟡 THEO DÕI SHORT ({short_score}/5)"
+
+    fig.add_shape(type="rect", x0=t_start, y0=min(curr_price, tp), x1=t_end, y1=max(curr_price, tp),
+                  fillcolor="rgba(0, 230, 118, 0.25)", line=dict(color="#00e676", width=1))
+    fig.add_shape(type="rect", x0=t_start, y0=min(curr_price, sl), x1=t_end, y1=max(curr_price, sl),
