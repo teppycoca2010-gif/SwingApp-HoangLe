@@ -7,12 +7,12 @@ import plotly.graph_objects as go
 st.set_page_config(page_title="SMC Swing Pro", layout="wide")
 st.title("SMC Swing Pro: Confluence & OB/FVG Entry")
 
-COINS = ["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "BNB/USDT:USDT", "XRP/USDT:USDT", "DOGE/USDT:USDT", "SUI/USDT:USDT", "ADA/USDT:USDT", "AVAX/USDT:USDT", "LINK/USDT:USDT", "TON/USDT:USDT", "DOT/USDT:USDT", "TRX/USDT:USDT", "NEAR/USDT:USDT", "APT/USDT:USDT", "ARB/USDT:USDT", "OP/USDT:USDT", "INJ/USDT:USDT", "TIA/USDT:USDT", "SEI/USDT:USDT", "RENDER/USDT:USDT", "FET/USDT:USDT", "PEPE/USDT:USDT", "WIF/USDT:USDT", "ORDI/USDT:USDT"]
+COINS = ("BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT", "BNB/USDT:USDT", "XRP/USDT:USDT", "DOGE/USDT:USDT", "SUI/USDT:USDT", "ADA/USDT:USDT", "AVAX/USDT:USDT", "LINK/USDT:USDT", "TON/USDT:USDT", "DOT/USDT:USDT", "TRX/USDT:USDT", "NEAR/USDT:USDT", "APT/USDT:USDT", "ARB/USDT:USDT", "OP/USDT:USDT", "INJ/USDT:USDT", "TIA/USDT:USDT", "SEI/USDT:USDT", "RENDER/USDT:USDT", "FET/USDT:USDT", "PEPE/USDT:USDT", "WIF/USDT:USDT", "ORDI/USDT:USDT")
 
-c1, c2, c3, c4 = st.columns([2, 2, 1.5, 1.5])
+c1, c2, c3, c4 = st.columns((2, 2, 1.5, 1.5))
 sel = c1.selectbox("Chon cap Futures:", COINS)
 cus = c2.text_input("Hoac nhap ma (VD: UNI):", "")
-tf = c3.selectbox("Khung:", ["1h", "4h", "1d"], index=1)
+tf = c3.selectbox("Khung:", ("1h", "4h", "1d"), index=1)
 if c4.button("Lam moi"):
     st.cache_data.clear()
 
@@ -29,11 +29,11 @@ with st.expander("Tuy chinh bo loc SMC & Quan ly von"):
 @st.cache_data(ttl=60)
 def get_df(s, t):
     ohlcv = ccxt.okx({"enableRateLimit": True}).fetch_ohlcv(s, timeframe=t, limit=300)
-    df = pd.DataFrame(ohlcv, columns=["ts", "open", "high", "low", "close", "vol"])
+    df = pd.DataFrame(ohlcv, columns=("ts", "open", "high", "low", "close", "vol"))
     df["ts"] = pd.to_datetime(df["ts"], unit="ms")
-    for p in:
+    for p in (20, 50, 200):
         df[f"ema{p}"] = df["close"].ewm(span=p, adjust=False).mean()
-    tr = pd.concat([df["high"] - df["low"], (df["high"] - df["close"].shift()).abs(), (df["low"] - df["close"].shift()).abs()], axis=1).max(axis=1)
+    tr = pd.concat((df["high"] - df["low"], (df["high"] - df["close"].shift()).abs(), (df["low"] - df["close"].shift()).abs()), axis=1).max(axis=1)
     df["atr"] = tr.rolling(14).mean()
     return df.iloc[-150:].reset_index(drop=True)
 
@@ -41,15 +41,15 @@ def fmt(p):
     return f"{p:.2f}" if p >= 100 else (f"{p:.4f}" if p >= 1 else f"{p:.6f}")
 
 df = get_df(sym, tf)
-fig = go.Figure([
+fig = go.Figure((
     go.Candlestick(x=df["ts"], open=df["open"], high=df["high"], low=df["low"], close=df["close"], name="Nen"),
     go.Scatter(x=df["ts"], y=df["ema20"], line=dict(color="yellow", width=1), name="EMA20"),
     go.Scatter(x=df["ts"], y=df["ema50"], line=dict(color="orange", width=1), name="EMA50"),
     go.Scatter(x=df["ts"], y=df["ema200"], line=dict(color="white", width=2), name="EMA200")
-])
+))
 
 trend, st_txt, l_hi, l_lo, hi_i, lo_i = 0, "Chua xac nhan", np.nan, np.nan, 0, 0
-b_zones, s_zones = [], []
+b_zones, s_zones = list(), list()
 
 for i in range(sw_len, len(df)):
     idx = i - sw_len
@@ -98,7 +98,8 @@ fb_l, fb_h = min(f5, f6), max(f5, f6)
 fig.add_shape(type="rect", x0=df["ts"].iloc[-fb_len], y0=fb_l, x1=df["ts"].iloc[-1], y1=fb_h, fillcolor="rgba(33,150,243,0.12)", line=dict(color="blue", dash="dot"))
 
 cn, cp, pr, an = df.iloc[-2], df.iloc[-3], df["close"].iloc[-1], df["atr"].iloc[-1]
-vb, vs = [z for z in b_zones if z[1] < pr], [z for z in s_zones if z[2] > pr]
+vb = tuple(z for z in b_zones if z[1] < pr)
+vs = tuple(z for z in s_zones if z[2] > pr)
 in_fb = fb_l <= cn["close"] <= fb_h or fb_l <= pr <= fb_h
 bd = abs(cn["close"] - cn["open"])
 b_pa = ((min(cn["close"], cn["open"]) - cn["low"]) > bd * 1.8 and cn["close"] > cn["open"]) or (cn["close"] > cn["open"] and cp["close"] < cp["open"] and cn["close"] > cp["open"])
